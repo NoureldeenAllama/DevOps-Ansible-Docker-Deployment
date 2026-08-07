@@ -1,0 +1,26 @@
+# Copy this file to `inventory/hosts` (no extension — see README Troubleshooting
+# for why) and replace the placeholder values with your real VM details.
+# inventory/hosts is git-ignored; only this .example template is tracked.
+
+all:
+  children:
+    docker_workers:
+      hosts:
+        rhel_worker:
+          ansible_host: 192.168.x.x
+          ansible_user: your_ssh_user
+          ansible_ssh_private_key_file: ~/.ssh/id_rsa
+          ansible_python_interpreter: /usr/bin/python3
+
+        # Uncomment and duplicate to add a second worker (each VM needs its
+        # own unique static IP — see README Prerequisites)
+        # rhel_worker_2:
+        #   ansible_host: 192.168.x.x
+        #   ansible_user: your_ssh_user
+        #   ansible_ssh_private_key_file: ~/.ssh/id_rsa
+        #   ansible_python_interpreter: /usr/bin/python3
+
+      vars:
+        # Applies to every host in this group
+        ansible_become: true
+        ansible_become_method: sudo
