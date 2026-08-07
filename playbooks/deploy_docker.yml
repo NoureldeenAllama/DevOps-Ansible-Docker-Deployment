@@ -1,0 +1,89 @@
+---
+# deploy_docker.yml
+#
+# Converts a bare RHEL/Rocky Linux worker into a Docker container host and
+# deploys an Nginx container as a smoke test that the pipeline works
+# end-to-end. Run from the Ubuntu master against the docker_workers group
+# defined in inventory/hosts.
+
+- name: Provision Docker and deploy Nginx on managed workers
+  hosts: docker_workers
+  become: true
+
+  vars:
+    nginx_container_name: nginx-demo
+    nginx_host_port: 8080
+    nginx_container_port: 80
+
+  tasks:
+    # --- 1. Base package prerequisites -------------------------------------
+    - name: Install prerequisite packages (dnf-plugins-core for repo management)
+      ansible.builtin.dnf:
+        name:
+          - dnf-plugins-core
+        state: present
+
+    # --- 2. Docker repository + installation --------------------------------
+    - name: Add the Docker CE repository
+      ansible.builtin.yum_repository:
+        name: docker-ce
+        description: Docker CE Stable
+        baseurl: https://download.docker.com/linux/rhel/9/x86_64/stable
+        gpgcheck: true
+        gpgkey: https://download.docker.com/linux/rhel/gpg
+        enabled: true
+
+    - name: Install Docker Engine and the CLI
+      ansible.builtin.dnf:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+        state: present
+
+    # --- 3. Service state -----------------------------------------------------
+    - name: Ensure the Docker service is enabled and running
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+
+    # --- 4. Firewall ------------------------------------------------------------
+    # RHEL/Rocky ship with firewalld active by default — without this task the
+    # container runs fine locally on the worker but is unreachable from
+    # outside it, since the firewall silently drops the inbound port.
+    - name: Open the Nginx host port in firewalld
+      ansible.posix.firewalld:
+        port: "{{ nginx_host_port }}/tcp"
+        permanent: true
+        immediate: true
+        state: enabled
+
+    # --- 5. Python dependency for the Docker Ansible module --------------------
+    # community.docker's docker_container module talks to the Docker Engine
+    # API via this SDK — without it, the module fails with an import error
+    # even though Docker itself is installed correctly.
+    - name: Install the Python Docker SDK
+      ansible.builtin.pip:
+        name: docker
+        state: present
+
+    # --- 6. Deploy the container --------------------------------------------
+    - name: Run the Nginx container
+      community.docker.docker_container:
+        name: "{{ nginx_container_name }}"
+        image: nginx:latest
+        state: started
+        restart_policy: unless-stopped
+        ports:
+          - "{{ nginx_host_port }}:{{ nginx_container_port }}"
+
+    # --- 7. Verification -------------------------------------------------------
+    - name: Confirm the container is running
+      community.docker.docker_container_info:
+        name: "{{ nginx_container_name }}"
+      register: container_status
+
+    - name: Report container state
+      ansible.builtin.debug:
+        msg: "{{ nginx_container_name }} is {{ container_status.container.State.Status }}"
